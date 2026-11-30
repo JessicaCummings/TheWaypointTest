@@ -323,6 +323,10 @@
         var target = elementAt(left + w / 2, top + h / 2);
         var a = anchorFor(left + s.sx, top + s.sy, target);
         openForm(Object.assign({ kind: "area", w: Math.round(w), h: Math.round(h) }, a), left + w, top + h);
+        pendingEl = el("div", { class: "area" });
+        pendingEl.style.left = (left + s.sx) + "px"; pendingEl.style.top = (top + s.sy) + "px";
+        pendingEl.style.width = w + "px"; pendingEl.style.height = h + "px";
+        pinsEl.appendChild(pendingEl);
       } else {
         var t = elementAt(e.clientX, e.clientY);
         var a2 = anchorFor(e.clientX + window.scrollX, e.clientY + window.scrollY, t);
@@ -333,7 +337,9 @@
   }
 
   /* ---------- form ---------- */
-  function closePop() { if (popEl) { popEl.remove(); popEl = null; } }
+  var pendingEl = null;
+  function clearPending() { if (pendingEl) { pendingEl.remove(); pendingEl = null; } }
+  function closePop() { if (popEl) { popEl.remove(); popEl = null; } clearPending(); }
   function openForm(anchor, cx, cy) {
     closePop(); closePanel();
     var chosen = {};
