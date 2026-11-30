@@ -5,7 +5,7 @@
 var SHEET_NAME = 'Feedback';
 var HEADERS = ['Received', 'Reviewer', 'Email', 'Version', 'Screen', 'Page file', 'Tags', 'Comment', 'Kind',
   'X %', 'Y %', 'Width px', 'Height px', 'Element', 'Element text', 'Viewport', 'Page URL', 'Comment ID',
-  'Status', 'Priority', 'Owner', 'Resolution notes'];
+  'Status', 'Priority', 'Owner', 'Resolution notes', 'Rel X', 'Rel Y'];
 
 function clip(v, n) {
   return String(v == null ? '' : v).slice(0, n);
@@ -47,7 +47,7 @@ function doPost(e) {
       safe(d.pageTitle, 200), safe(d.page, 120), safe(d.tags, 200), safe(d.comment, 4000), safe(d.kind, 20),
       Number(d.xPct) || 0, Number(d.yPct) || 0, Number(d.w) || 0, Number(d.h) || 0,
       safe(d.selector, 500), safe(d.elementText, 200), safe(d.viewport, 20), safe(d.url, 300), clip(d.id, 40),
-      'New', '', '', ''
+      'New', '', '', '', Number(d.relX) || 0, Number(d.relY) || 0
     ]);
     return out({ ok: true });
   } catch (err) {
@@ -57,8 +57,21 @@ function doPost(e) {
   }
 }
 
-function doGet() {
-  return out({ ok: true, service: 'waypoint-uat-feedback' });
+// Owner-only read access for the site's review mode. Set Project Settings > Script properties > REVIEW_KEY.
+// With no key set, listing is off. Emails are never returned.
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  if (p.action !== 'list') return out({ ok: true, service: 'waypoint-uat-feedback' });
+  var key = PropertiesService.getScriptProperties().getProperty('REVIEW_KEY');
+  if (!key || p.key !== key) return out({ ok: false, error: 'not allowed' });
+  var sh = getSheet(), last = sh.getLastRow();
+  if (last < 2) return out({ ok: true, items: [] });
+  var rows = sh.getRange(2, 1, last - 1, 24).getValues();
+  var items = rows.map(function (r) {
+    return { reviewer: r[1], page: r[5], tags: r[6], comment: r[7], kind: r[8], xPct: r[9], yPct: r[10],
+      w: r[11], h: r[12], selector: r[13], id: r[17], status: r[18], relX: r[22], relY: r[23] };
+  }).filter(function (i) { return i.comment; });
+  return out({ ok: true, items: items });
 }
 
 function out(obj) {

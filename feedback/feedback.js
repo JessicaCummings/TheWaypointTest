@@ -66,6 +66,10 @@
     '.pin{position:absolute;z-index:4;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:#2340f0;color:#fff;border:2px solid #fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,.5);padding:0}' +
     '.area{position:absolute;z-index:3;border:2px dashed #ffd400;background:rgba(255,212,0,.12);pointer-events:none}' +
     '.area b{position:absolute;left:-2px;top:-26px;background:#ffd400;color:#0d141c;border-radius:6px;padding:2px 8px;font-size:13px;pointer-events:auto}' +
+    '.rarea{position:absolute;z-index:3;border:2px dashed #e8590c;background:rgba(232,89,12,.12);pointer-events:none}' +
+    '.rarea b{position:absolute;left:-2px;top:-26px;background:#e8590c;color:#fff;border-radius:6px;padding:2px 8px;font-size:13px}' +
+    '.rpin{position:absolute;z-index:4;transform:translate(-50%,-50%);min-width:30px;height:30px;border-radius:15px;background:#e8590c;color:#fff;border:2px solid #fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,.5);padding:0 6px}' +
+    '.bar .rev{background:#e8590c}.bar .rev:hover{background:#ff6a1f}.bar .rev[aria-pressed="false"]{background:transparent;border-color:#e8590c}' +
     '.pop{position:fixed;z-index:7;width:380px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;background:#fff;color:#0d141c;border:1px solid #6a7683;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:16px;display:flex;flex-direction:column;gap:12px}' +
     '.pop h2{margin:0;font-size:18px;line-height:1.2}' +
     '.pop p{margin:0;font-size:14px;color:#4b5662}' +
@@ -95,6 +99,7 @@
     '</style>' +
     '<div id="live" class="sr" role="status" aria-live="polite"></div>' +
     '<div id="pins"></div>' +
+    '<div id="rev"></div>' +
     '<div id="ui"></div>';
   var ui = root.getElementById("ui");
   var pinsEl = root.getElementById("pins");
@@ -234,13 +239,82 @@
   }
   document.addEventListener("click", function (e) { if (openTip && e.target !== host) closeTip(); });
   var rafId = 0;
-  function schedule() { cancelAnimationFrame(rafId); rafId = requestAnimationFrame(renderPins); }
+  function schedule() { cancelAnimationFrame(rafId); rafId = requestAnimationFrame(function () { renderPins(); renderReview(); }); }
   window.addEventListener("resize", schedule);
   window.addEventListener("load", function () { setTimeout(schedule, 600); setTimeout(schedule, 2000); });
   try {
     new MutationObserver(function () { clearTimeout(schedule._t); schedule._t = setTimeout(schedule, 250); })
       .observe(document.body, { childList: true, subtree: true });
   } catch (e) { /* ignore */ }
+
+
+  /* ---------- review mode (owner only: ?review=KEY) ---------- */
+  var REVKEY = "wp-uat-review-key";
+  var reviewKey = "";
+  try {
+    var qk = new URLSearchParams(location.search).get("review");
+    if (qk) {
+      sessionStorage.setItem(REVKEY, qk);
+      var u = new URL(location.href); u.searchParams.delete("review");
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+    }
+    reviewKey = sessionStorage.getItem(REVKEY) || "";
+  } catch (e) { /* storage blocked */ }
+  var review = { on: !!(reviewKey && CFG.endpoint), items: [], shown: true, error: "" };
+  var revEl = root.getElementById("rev");
+  function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function loadReview() {
+    if (!review.on) return;
+    fetch(CFG.endpoint + (CFG.endpoint.indexOf("?") > -1 ? "&" : "?") + "action=list&key=" + encodeURIComponent(reviewKey))
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok) {
+          review.items = (d.items || []).map(function (i) {
+            var hasRel = i.relX !== "" && i.relX != null && i.relY !== "" && i.relY != null;
+            return {
+              id: i.id, page: i.page, kind: i.kind, reviewer: i.reviewer, status: i.status,
+              tags: String(i.tags || "").split(", ").filter(Boolean), comment: i.comment,
+              xPct: num(i.xPct), yPct: num(i.yPct), w: num(i.w), h: num(i.h),
+              selector: hasRel ? i.selector : "", relX: num(i.relX), relY: num(i.relY), x: 0, y: 0
+            };
+          });
+          review.error = "";
+        } else { review.error = "Review key not accepted"; }
+        buildBar(); renderReview();
+      })
+      .catch(function () { review.error = "Could not load comments"; buildBar(); });
+  }
+  function revHere() { return review.items.filter(function (c) { return c.page === pageFile; }); }
+  function renderReview() {
+    if (!revEl) return;
+    revEl.innerHTML = "";
+    if (!review.on || !review.shown) return;
+    revHere().forEach(function (c, i) {
+      var p = resolve(c), n = "R" + (i + 1), px = p.x, py = p.y;
+      if (c.kind === "area") {
+        var box = el("div", { class: "rarea" });
+        box.style.left = p.x + "px"; box.style.top = p.y + "px";
+        box.style.width = c.w + "px"; box.style.height = c.h + "px";
+        box.appendChild(el("b", { text: n }));
+        revEl.appendChild(box);
+        px = p.x + c.w; py = p.y;
+      }
+      if (c.kind === "page") return;
+      var b = el("button", { class: "rpin", type: "button", text: n,
+        "aria-label": "Reviewer comment " + n + " by " + (c.reviewer || "unknown") + ": " + c.comment.slice(0, 80) });
+      b.style.left = px + "px"; b.style.top = py + "px";
+      b.addEventListener("click", function (e) {
+        e.stopPropagation(); closeTip();
+        var tip = el("div", { class: "tip", role: "note" }, [
+          el("strong", { text: (c.tags.join(" · ") || "No tag") + " — " + (c.reviewer || "Anonymous") + (c.status ? " (" + c.status + ")" : "") }),
+          el("div", { text: c.comment })
+        ]);
+        tip.style.left = Math.max(8, px - 20) + "px"; tip.style.top = (py + 14) + "px";
+        pinsEl.appendChild(tip); openTip = tip;
+      });
+      revEl.appendChild(b);
+    });
+  }
 
   /* ---------- bar ---------- */
   var mode = false;
@@ -266,6 +340,10 @@
       toggle,
       el("button", { type: "button", onclick: function () { openForm({ kind: "page" }); } }, ["Comment on whole page"]),
       el("button", { type: "button", "aria-haspopup": "dialog", onclick: togglePanel }, ["My comments", el("span", { class: "badge", text: String(total) })]),
+      review.on ? el("button", { class: "rev", type: "button", "aria-pressed": review.shown ? "true" : "false",
+        title: review.error || "Show or hide reviewer comments",
+        onclick: function () { review.shown = !review.shown; buildBar(); renderReview(); } },
+        [review.error ? review.error : "Reviewer comments", review.error ? null : el("span", { class: "badge", text: String(revHere().length) })]) : null,
       el("a", { href: CFG.homePath }, ["All screens"]),
       el("button", { type: "button", "aria-label": "Minimize feedback bar", title: "Minimize",
         onclick: function () { setMode(false); save(MIN, true); buildBar(); } }, ["–"])
@@ -515,6 +593,7 @@
     buildBar();
     schedule();
     flush();
+    loadReview();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
